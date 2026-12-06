@@ -1,4 +1,10 @@
 # Azure Identity Security Response Platform
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white)
+![Microsoft Azure](https://img.shields.io/badge/Microsoft_Azure-0078D4?style=flat&logo=microsoftazure&logoColor=white)
+![Azure Logic Apps](https://img.shields.io/badge/Azure_Logic_Apps-0078D4)
+![Azure Functions](https://img.shields.io/badge/Azure_Functions-0062AD)
+![Microsoft Entra ID](https://img.shields.io/badge/Microsoft_Entra_ID-5E5E5E)
 
 A Python account investigation and response platform built with Azure App Service, Azure Functions, Microsoft Entra ID, Key Vault, and ServiceNow. A FastAPI analyst interface handles interactive account actions; a separate Function App workflow handles automated VIP-aware response and notifications.
 

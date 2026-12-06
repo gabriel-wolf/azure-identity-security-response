@@ -11,3 +11,15 @@ __pycache__/
 deployment_timestamp.txt
 .DS_Store
 Thumbs.db
+local.settings.json
+build_metadata.json
+*deployment-*.json
+*.zip
+*.pem
+*.key
+*.pfx
+*.p12
+*.publishsettings
+.pytest_cache/
+.coverage
+coverage.xml

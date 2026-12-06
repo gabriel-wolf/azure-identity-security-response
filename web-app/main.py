@@ -3,24 +3,43 @@ import json
 import logging
 import os
 import secrets
+import hashlib
+import hmac
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
-from zoneinfo import ZoneInfo
 
 import requests
 from azure.core.exceptions import AzureError
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+from fastapi.staticfiles import StaticFiles
 
 from identity_apim import get_user_status, call_identity_api
 from entra_users import get_entra_user
+from app_metadata import load_build_metadata, footer_metadata
 
 
-app = FastAPI()
-templates = Jinja2Templates(directory="templates")
+@asynccontextmanager
+async def lifespan(application):
+    application.state.started_at = datetime.now(timezone.utc)
+    application.state.build_metadata = load_build_metadata()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+BASE_DIR = Path(__file__).resolve().parent
+
+templates = Jinja2Templates(
+    directory=str(BASE_DIR / "templates")
+)
+
 logger = logging.getLogger(__name__)
+
+app.mount("/imgs", StaticFiles(directory=str(BASE_DIR / "imgs")), name="imgs")
 
 @app.get("/styles.css", include_in_schema=False)
 def get_stylesheet():
@@ -36,6 +55,21 @@ DEBUG_UI = os.getenv(
 ).lower() == "true"
 
 CSRF_COOKIE = "__Host-identity-csrf"
+# Overrides are intentionally invalidated by process restart or page CSRF rotation.
+VIP_OVERRIDE_KEY = secrets.token_bytes(32)
+VIP_SELECTIONS = {}
+
+
+def vip_override_token(request, username):
+    # Easy Auth supplies this identity after its existing authorization checks.
+    operator = request.headers.get("X-MS-CLIENT-PRINCIPAL-ID")
+    csrf = request.cookies.get(CSRF_COOKIE)
+    if not operator or not csrf:
+        return None
+    if VIP_SELECTIONS.get(operator) != (username.casefold(), csrf):
+        return None
+    binding = json.dumps([operator, username.casefold(), csrf]).encode()
+    return hmac.new(VIP_OVERRIDE_KEY, binding, hashlib.sha256).hexdigest()
 
 
 # Account actions and their respective APIM endpoints.
@@ -56,38 +90,6 @@ ACCOUNT_ACTIONS = {
         "expected_status": "DISABLED",
     },
 }
-
-
-def get_deployment_time():
-    try:
-        path = (
-            Path(__file__).resolve().parent
-            / "deployment_timestamp.txt"
-        )
-
-        timestamp = path.read_text(
-            encoding="utf-8"
-        ).strip()
-
-        utc_time = datetime.strptime(
-            timestamp,
-            "%Y-%m-%d %H:%M:%S UTC"
-        ).replace(tzinfo=timezone.utc)
-
-        chicago_time = utc_time.astimezone(
-            ZoneInfo("America/Chicago")
-        )
-
-        return chicago_time.strftime(
-            "%m/%d/%Y %I:%M:%S %p %Z"
-        )
-
-    except (OSError, UnicodeError, ValueError):
-        logger.warning(
-            "Startup timestamp missing or invalid",
-            exc_info=True,
-        )
-        return "Not recorded"
 
 
 def get_vip_titles():
@@ -146,6 +148,12 @@ def render_page(
     status_code=200,
 ):
     csrf_token = secrets.token_urlsafe(32)
+    operator = request.headers.get("X-MS-CLIENT-PRINCIPAL-ID")
+    if operator:
+        VIP_SELECTIONS[operator] = (
+            user["username"].casefold() if user else None,
+            csrf_token,
+        )
 
     response = templates.TemplateResponse(
         request=request,
@@ -156,7 +164,10 @@ def render_page(
             "debug": debug,
             "debug_enabled": DEBUG_UI,
             "searched": searched,
-            "deployment_time": get_deployment_time(),
+            "footer": footer_metadata(
+                getattr(app.state, "build_metadata", {}),
+                getattr(app.state, "started_at", None),
+            ),
             "csrf_token": csrf_token,
         },
         status_code=status_code,
@@ -271,7 +282,7 @@ def lookup_user(
             result.get("status") or "UNKNOWN"
         ).upper()
 
-        if status not in ("ACTIVE", "DISABLED"):
+        if status not in ("ACTIVE", "DISABLED", "NOTACTIVE"):
             status = "UNKNOWN"
 
         # Step 5: Combine Identity and Entra data.
@@ -291,7 +302,7 @@ def lookup_user(
             "status": status,
             "disabled_date": (
                 result.get("disabledDate")
-                if status == "DISABLED"
+                if status in ("DISABLED", "NOTACTIVE")
                 else None
             ),
             "pwd_last_set": result.get(
@@ -393,7 +404,7 @@ def account_action(request: Request, body: dict):
 
     if (
         not isinstance(action, str)
-        or action not in ACCOUNT_ACTIONS
+        or action not in (*ACCOUNT_ACTIONS, "override_vip")
     ):
         return action_response(
             "Unsupported account action.",
@@ -426,7 +437,7 @@ def account_action(request: Request, body: dict):
             400,
         )
 
-    action_config = ACCOUNT_ACTIONS[action]
+    action_config = ACCOUNT_ACTIONS.get(action)
 
     # Request details remain available when
     # an HTTP error occurs.
@@ -452,18 +463,27 @@ def account_action(request: Request, body: dict):
             entra_user.get("job_title")
         )
 
-        # Fail closed for protected or unverified
-        # VIP accounts during disable operations.
-        if action in (
-            "disable_reset",
-            "disable_no_reset",
-        ):
-            if vip["is_vip"] is not False:
+        if action == "override_vip":
+            token = vip_override_token(request, canonical_username)
+            if not token:
                 return action_response(
-                    "Disable blocked: VIP account "
-                    "detected or VIP status could "
-                    "not be verified. Follow the "
-                    "VIP handling procedure.",
+                    "Search for this account again as an authenticated operator before overriding VIP protection.",
+                    403,
+                )
+            if vip["is_vip"] is not True:
+                return action_response("This account does not require a VIP override.", 400)
+            return JSONResponse({"ok": True, "vip_override_token": token})
+
+        if action in ("disable_reset", "disable_no_reset") and vip["is_vip"] is True:
+            expected_token = vip_override_token(request, canonical_username)
+            supplied_token = body.get("vipOverrideToken")
+            if (
+                not expected_token
+                or not isinstance(supplied_token, str)
+                or not secrets.compare_digest(expected_token, supplied_token)
+            ):
+                return action_response(
+                    "Confirmed VIP account: override VIP protection before disabling.",
                     403,
                 )
 
@@ -477,12 +497,28 @@ def account_action(request: Request, body: dict):
         # Build the API request body.
         # HTTP method to APIM: POST
         # JSON method property: PATCH
+        description = body.get("description", "IDENTITY User Account Manager")
+
+        if not isinstance(description, str):
+            return action_response(
+                "Invalid ticket description.",
+                400,
+            )
+
+        description = description.strip()
+
+        if not description or len(description) > 2000:
+            return action_response(
+                "Ticket description must contain between 1 and 2000 characters.",
+                400,
+            )
+
         payload = {
             "username": canonical_username,
             "method": "PATCH",
             "action": action_config["action"],
-            "description": "Identity security response",
-            "reference": "Identity Response Platform",
+            "description": description,
+            "reference": "IDENTITY",
             "serviceNowTarget": service_now_target,
         }
 
@@ -681,6 +717,6 @@ def account_action(request: Request, body: dict):
 def health_check():
     return {
         "status": "healthy",
-        "application": "Azure Identity Security Response Platform",
+        "application": "IDENTITY User Account Manager",
         "debug_enabled": DEBUG_UI,
     }

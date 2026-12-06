@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Azure Identity Security Response Platform</title>
+    <title>IDENTITY User Account Manager</title>
     <link rel="stylesheet" href="/styles.css">
 </head>
 
@@ -12,7 +11,7 @@
     <header>
         <h1>
             <a href="/" class="header-home">
-                Azure Identity Security Response Platform
+                IDENTITY User Account Manager
             </a>
         </h1>
         <p>SOC Account Lookup and Response Tool</p>
@@ -89,7 +88,7 @@
 
             <!-- VIP NOTICE -->
             {% if user.is_vip == true %}
-            <div class="vip-warning" role="alert">
+            <div class="vip-warning alert-vip" role="alert">
                 <h2>⚠ VIP ACCOUNT DETECTED</h2>
                 <p>
                     This user has a protected job title.
@@ -101,7 +100,7 @@
             </div>
 
             {% elif user.is_vip is none %}
-            <div class="vip-warning" role="alert">
+            <div class="vip-warning alert-unverified" role="alert">
                 <h2>⚠ VIP STATUS UNVERIFIED</h2>
                 <p>
                     The user's job title is unavailable.
@@ -154,6 +153,10 @@
                         DISABLED
                     </span>
 
+                    {% elif user.status == "NOTACTIVE" %}
+                    <span class="status status-notactive">
+                        NOT ACTIVE
+                    </span>
                     {% else %}
                     <span class="status status-unknown">
                         UNKNOWN
@@ -162,7 +165,7 @@
                 </div>
             </div>
 
-            {% if user.status == "DISABLED"
+            {% if user.status in ("DISABLED", "NOTACTIVE")
                   and user.disabled_date %}
             <div class="field">
                 <div class="label">Disabled Date</div>
@@ -187,20 +190,32 @@
 
                 <!-- SERVICENOW TEST MODE -->
                 <div class="servicenow-mode">
-                    <strong>ServiceNow Test Mode</strong>
+                    <strong>Create ServiceNow Ticket</strong>
 
                     <label class="mode-switch">
                         <input
                             type="checkbox"
                             id="servicenow-test-mode"
-                            aria-label="ServiceNow Test Mode"
+                            aria-label="Create ServiceNow Ticket"
+                            checked
                         >
                         <span class="mode-slider"></span>
                     </label>
                 </div>
 
-                <p>ServiceNow Test Mode changes ticket routing only.
-                    Account enable and disable actions still execute.</p>
+                <div class="field servicenow-description">
+                    <label for="reason-template">Reason Template</label>
+                    <select id="reason-template">
+                        <option>Account disable requested by authorized personnel.</option>
+                        <option>Account disabled as part of employee separation.</option>
+                        <option>Account disabled due to security concerns.</option>
+                        <option>Account disabled due to inactivity.</option>
+                        <option>Account disabled at the request of department management.</option>
+                        <option value="">Custom reason.</option>
+                    </select>
+                    <label for="servicenow-description">ServiceNow Description</label>
+                    <textarea id="servicenow-description" rows="3" maxlength="2000">Account disable requested by authorized personnel.</textarea>
+                </div>
 
                 <!-- ACTION BUTTONS -->
                 <div class="action-row">
@@ -210,18 +225,16 @@
                         id="disable-button"
                         class="action-disable"
                         onclick="performAction('disable_reset')"
+                        {% if user.is_vip is sameas true %}disabled{% endif %}
                     >
                         Disable
                     </button>
 
-                    <button
-                        type="button"
-                        id="enable-button"
-                        class="action-enable"
-                        onclick="performAction('enable')"
-                    >
-                        Enable
+                    {% if user.is_vip is sameas true %}
+                    <button type="button" id="vip-override-button" onclick="overrideVipProtection()">
+                        Override VIP Protection
                     </button>
+                    {% endif %}
 
                     <!-- MORE ACTIONS -->
                     <div class="action-menu">
@@ -242,10 +255,13 @@
                             class="menu-panel"
                             hidden
                         >
+                            <button type="button" id="enable-button"
+                                onclick="performAction('enable')">Enable</button>
                             <button
                                 type="button"
                                 id="disable-no-reset-button"
                                 onclick="performAction('disable_no_reset')"
+                                {% if user.is_vip is sameas true %}disabled{% endif %}
                             >
                                 Disable (No Reset)
                             </button>
@@ -253,11 +269,9 @@
                     </div>
                 </div>
 
-                <p class="action-hint">
-                    Disable performs DisableReset.
-                    The three-dot menu provides
-                    Disable without reset.
-                </p>
+                {% if user.is_vip is sameas true %}
+                <p id="vip-override-status" role="status"></p>
+                {% endif %}
 
                 <!-- ACTION PROGRESS AND DIAGNOSTICS -->
                 <div
@@ -366,10 +380,13 @@
     <!-- FIXED FOOTER -->
     <footer>
         <div class="footer-inner">
-            <span>Azure Identity Security Response Platform</span>
+            <span>IDENTITY User Account Manager</span>
 
             <span class="footer-deployment">
-                Last app startup: {{ deployment_time }}
+                <span>Code: {{ footer.code }}</span>
+                <span>Build: {% if footer.build_url %}<a href="{{ footer.build_url }}" target="_blank" rel="noopener noreferrer">{{ footer.build }}</a>{% else %}{{ footer.build }}{% endif %}</span>
+                <span>Deployed: {{ footer.deployed }}</span>
+                <span>App Started: {{ footer.started }}</span>
             </span>
         </div>
     </footer>
@@ -396,6 +413,56 @@
         const serviceNowToggle = document.getElementById(
             "servicenow-test-mode"
         );
+
+        const confirmedVip = {{ (user.is_vip is sameas true if user else false) | tojson }};
+        let vipOverrideToken = null;
+        const reasonTemplate = document.getElementById("reason-template");
+        const descriptionInput = document.getElementById("servicenow-description");
+        if (serviceNowToggle) {
+            try {
+                serviceNowToggle.checked = sessionStorage.getItem("identity-service-now-production") !== "false";
+            } catch { /* Keep the default if browser storage is unavailable. */ }
+            serviceNowToggle.addEventListener("change", function () {
+                try {
+                    sessionStorage.setItem("identity-service-now-production", String(serviceNowToggle.checked));
+                } catch { /* Browser storage may be unavailable. */ }
+            });
+        }
+        if (reasonTemplate) {
+            reasonTemplate.addEventListener("change", function () {
+                descriptionInput.value = reasonTemplate.value;
+                descriptionInput.setCustomValidity("");
+            });
+            descriptionInput.addEventListener("input", function () {
+                descriptionInput.setCustomValidity("");
+            });
+        }
+
+        async function overrideVipProtection() {
+            if (actionRunning || !confirmedVip || !window.confirm(
+                "This account is a confirmed VIP. Disabling it may have additional consequences. Override VIP protection for this account?"
+            )) return;
+            actionRunning = true;
+            setActionButtonsDisabled(true);
+            const status = document.getElementById("vip-override-status");
+            try {
+                const response = await fetch("/account-action", {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: {"Content-Type": "application/json", "X-CSRF-Token": csrfToken},
+                    body: JSON.stringify({username: accountUsername, action: "override_vip"})
+                });
+                const data = await response.json();
+                if (!response.ok || !data.ok) throw new Error(data.message || "VIP override failed.");
+                vipOverrideToken = data.vip_override_token;
+                status.textContent = "VIP protection overridden for this account.";
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                actionRunning = false;
+                setActionButtonsDisabled(false);
+            }
+        }
 
         // SEARCH LOADING
         if (lookupForm) {
@@ -440,7 +507,7 @@
             return (
                 serviceNowToggle &&
                 serviceNowToggle.checked
-            ) ? "test" : "production";
+            ) ? "production" : "test";
         }
 
         // THREE-DOT MENU
@@ -503,12 +570,16 @@
                 "disable-button",
                 "enable-button",
                 "menu-trigger",
-                "disable-no-reset-button"
+                "disable-no-reset-button",
+                "vip-override-button"
             ].forEach(function (id) {
                 const button = document.getElementById(id);
 
                 if (button) {
-                    button.disabled = disabled;
+                    button.disabled = disabled || (
+                        confirmedVip && !vipOverrideToken &&
+                        (id === "disable-button" || id === "disable-no-reset-button")
+                    );
                 }
             });
 
@@ -546,26 +617,23 @@
                 return;
             }
 
-            const container = document.getElementById(
-                "status-container"
-            );
-
+            const container = document.getElementById("status-container");
             if (!container) {
                 return;
             }
 
+            const normalized = String(status).trim().toUpperCase();
+            const styles = {
+                ACTIVE: ["status-enabled", "ACTIVE"],
+                DISABLED: ["status-disabled", "DISABLED"],
+                NOTACTIVE: ["status-notactive", "NOT ACTIVE"]
+            };
+            const [className, label] =
+                styles[normalized] || ["status-unknown", "UNKNOWN"];
+
             const badge = document.createElement("span");
-            badge.className = "status";
-
-            if (status === "ACTIVE") {
-                badge.classList.add("status-enabled");
-            } else if (status === "DISABLED") {
-                badge.classList.add("status-disabled");
-            } else {
-                badge.classList.add("status-unknown");
-            }
-
-            badge.textContent = status;
+            badge.className = "status " + className;
+            badge.textContent = label;
             container.replaceChildren(badge);
         }
 
@@ -583,6 +651,16 @@
             }
 
             const serviceNowTarget = getServiceNowTarget();
+
+            const isDisable = action === "disable_reset" || action === "disable_no_reset";
+            if (isDisable && confirmedVip && !vipOverrideToken) return;
+            const description = isDisable
+                ? descriptionInput.value.trim() : "IDENTITY User Account Manager";
+            if (!description || description.length > 2000) {
+                descriptionInput.setCustomValidity("Enter a description between 1 and 2000 characters.");
+                descriptionInput.reportValidity();
+                return;
+            }
 
             actionRunning = true;
             setActionButtonsDisabled(true);
@@ -662,7 +740,9 @@
                         body: JSON.stringify({
                             username: accountUsername,
                             action: action,
-                            serviceNowTarget: serviceNowTarget
+                            description: description,
+                            serviceNowTarget: serviceNowTarget,
+                            vipOverrideToken: vipOverrideToken
                         })
                     }
                 );

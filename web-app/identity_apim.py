@@ -8,7 +8,9 @@ from azure.identity import ManagedIdentityCredential
 
 credential = ManagedIdentityCredential()
 
-IDENTITY_SCOPE = os.environ["IDENTITY_APIM_SCOPE"]
+IDENTITY_SCOPE = os.environ.get(
+    "IDENTITY_APIM_SCOPE", "api://EXAMPLE_API_APPLICATION_ID/.default"
+)
 
 
 def call_identity_api(
@@ -89,3 +91,18 @@ def get_user_status(
         http_method="POST",
     )
 
+
+def disable_user(payload: dict):
+    return call_identity_api(
+        os.environ["IDENTITY_APIM_DISABLE_URL"],
+        payload,
+        http_method="PATCH",
+    )[0]
+
+
+def disable_vip_user(payload: dict):
+    return call_identity_api(
+        os.environ["IDENTITY_APIM_VIP_DISABLE_URL"],
+        payload,
+        http_method="PATCH",
+    )[0]

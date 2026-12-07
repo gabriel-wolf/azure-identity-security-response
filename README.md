@@ -151,7 +151,7 @@ The workflow reports distributed outcomes explicitly because an identity change 
 
 ## CI/CD and testing
 
-The web application and Function App are maintained in separate repositories and deployed through **Azure DevOps using Azure Pipelines**. Modular Python separates request orchestration, enterprise service clients, identity validation, and telemetry. Shared business logic keeps interactive and automated account operations aligned. The web app groups its routes and build metadata in an `app/` package, with dedicated service adapters, templates, and static assets. A small root entry point preserves the existing ASGI startup command.
+The web application and Function App are maintained in separate repositories and deployed through **Azure DevOps using Azure Pipelines**. Modular Python separates request orchestration, enterprise service clients, identity validation, and telemetry. Shared business logic keeps interactive and automated account operations aligned. 
 
 | Pipeline | Validation and delivery |
 | --- | --- |
@@ -172,8 +172,6 @@ The web pipeline adds four security checks before application testing:
 The shared scan template supports enforcement, but its current invocation uses the advisory default: scan failures are reported without blocking deployment. This adds security visibility alongside the existing functional test gates.
 
 Tests cover identity handling, account actions, protected-account controls, response decisions, failure paths, interface behavior, and build metadata. External integrations are mocked so automated checks do not modify real accounts or create production tickets.
-
-The refreshed public web-app snapshot passes **16 Python tests** and the JavaScript interface checks. The Function App snapshot previously passed **13 Python tests**. Detailed validation scope and reproduction instructions are in the technical reference.
 
 ## Technology stack
 

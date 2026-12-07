@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from starlette.requests import Request
 
-import main
+from app import main
 
 
 class AccountControlsTests(unittest.TestCase):
@@ -61,8 +61,9 @@ class AccountControlsTests(unittest.TestCase):
                     "description": "Operator explanation", "reference": "IDENTITY",
                     "serviceNowTarget": target})
 
-    def test_unverified_and_non_vip_need_no_override(self):
-        for title in (None, "Engineer"):
+    def test_missing_title_and_non_vip_treated_as_not_vip(self):
+        for title in (None, "", "   ", "Engineer"):
+            self.assertEqual(main.check_vip(title), {"is_vip": False, "matched_titles": []})
             self.entra.return_value = {"job_title": title}
             for action in ("disable_reset", "disable_no_reset"):
                 self.assertEqual(self.action(action).status_code, 200)
@@ -104,6 +105,8 @@ class AccountControlsTests(unittest.TestCase):
                 self.assertNotIn("window.prompt", html)
                 self.assertNotIn("Disable performs DisableReset", html)
                 self.assertEqual('id="vip-override-button"' in html, vip is True)
+                self.assertNotIn("VIP STATUS UNVERIFIED", html)
+                self.assertNotIn("alert-unverified", html)
                 menu_start = html.index('id="menu-panel"')
                 self.assertGreater(html.index('id="enable-button"'), menu_start)
                 self.assertGreater(html.index('id="disable-no-reset-button"'), menu_start)

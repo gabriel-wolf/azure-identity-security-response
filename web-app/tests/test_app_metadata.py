@@ -9,8 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-import app_metadata
-import main
+from app import app_metadata, main
 from scripts import pipeline_metadata
 from starlette.requests import Request
 
@@ -63,7 +62,7 @@ class MetadataTests(unittest.TestCase):
         async def check():
             with patch.object(main, "load_build_metadata", return_value=self.metadata), \
                  patch.object(main, "datetime") as clock:
-                # Fixed UTC times avoid dependence on Windows clock resolution.
+                # Fixed UTC values avoid dependence on Windows clock resolution.
                 clock.now.side_effect = [
                     datetime(2026, 12, 3, 17, tzinfo=timezone.utc),
                     datetime(2026, 12, 3, 18, tzinfo=timezone.utc),
@@ -101,7 +100,8 @@ class MetadataTests(unittest.TestCase):
         output = self.root / "webapp.zip"
         def archive_command(*args, **kwargs):
             with zipfile.ZipFile(output, "w") as archive:
-                archive.writestr("main.py", "# application")
+                archive.writestr("main.py", "from app.main import app\n")
+                archive.writestr("app/main.py", "# application")
                 archive.writestr("requirements.txt", "fastapi\nuvicorn[standard]\n")
                 archive.writestr(".deployment", "[config]\nSCM_DO_BUILD_DURING_DEPLOYMENT=true\n")
         env = {
@@ -121,20 +121,35 @@ class MetadataTests(unittest.TestCase):
         self.assertNotIn("deployed_at", metadata)
         self.assertIsNotNone(datetime.fromisoformat(metadata["built_at"]).tzinfo)
 
-    @unittest.skip("Private standalone-repository Git packaging is excluded from the public snapshot")
     def test_real_git_archive_preserves_runtime_requirements_and_metadata(self):
-        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        expected = subprocess.check_output(["git", "show", "HEAD:requirements.txt"])
+        repo_root = Path(__file__).resolve().parents[1]
+        temp_repo = self.root / "repo"
+        (temp_repo / "app").mkdir(parents=True)
+        for rel in ("main.py", "app/main.py", "requirements.txt", ".deployment"):
+            (temp_repo / rel).write_bytes((repo_root / rel).read_bytes())
+        subprocess.run(["git", "init"], cwd=temp_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "add", "."], cwd=temp_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "test"],
+            cwd=temp_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=temp_repo, text=True).strip()
+        expected = (repo_root / "requirements.txt").read_bytes()
         output = self.root / "webapp.zip"
         env = {
             "BUILD_SOURCEVERSION": commit, "BUILD_BUILDID": "42",
             "BUILD_BUILDNUMBER": "test-build", "SYSTEM_COLLECTIONURI": "https://dev.azure.com/org/",
             "SYSTEM_TEAMPROJECT": "project",
         }
+        orig_cwd = Path.cwd()
+        os.chdir(temp_repo)
+        self.addCleanup(os.chdir, orig_cwd)
         with patch.dict(os.environ, env):
             pipeline_metadata.package(output)
         with zipfile.ZipFile(output) as archive:
             self.assertIsNone(archive.testzip())
+            self.assertIn("main.py", archive.namelist())
+            self.assertIn("app/main.py", archive.namelist())
             self.assertEqual(archive.read("requirements.txt").splitlines(), expected.splitlines())
             self.assertIn(b"uvicorn[standard]", expected)
             self.assertIn(b"SCM_DO_BUILD_DURING_DEPLOYMENT=true", archive.read(".deployment"))
@@ -143,9 +158,10 @@ class MetadataTests(unittest.TestCase):
     def test_package_rejects_missing_build_inputs(self):
         output = self.root / "invalid.zip"
         for files in (
-            {"main.py": "", "nested/requirements.txt": "uvicorn"},
-            {"main.py": "", "requirements.txt": "fastapi", ".deployment": "SCM_DO_BUILD_DURING_DEPLOYMENT=true"},
-            {"main.py": "", "requirements.txt": "uvicorn", ".deployment": "SCM_DO_BUILD_DURING_DEPLOYMENT=false"},
+            {"main.py": "", "app/main.py": "", "nested/requirements.txt": "uvicorn"},
+            {"main.py": "", "app/main.py": "", "requirements.txt": "fastapi", ".deployment": "SCM_DO_BUILD_DURING_DEPLOYMENT=true"},
+            {"main.py": "", "app/main.py": "", "requirements.txt": "uvicorn", ".deployment": "SCM_DO_BUILD_DURING_DEPLOYMENT=false"},
+            {"app/main.py": "", "requirements.txt": "uvicorn", ".deployment": "SCM_DO_BUILD_DURING_DEPLOYMENT=true"},
         ):
             def archive_command(*args, **kwargs):
                 with zipfile.ZipFile(output, "w") as archive:
@@ -162,10 +178,9 @@ class MetadataTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     pipeline_metadata.package(output)
 
-    @unittest.skip("Tenant-bound deployment pipeline is excluded from the public snapshot")
     def test_pipeline_uses_only_the_original_zip_deployment(self):
         root = Path(__file__).resolve().parents[1]
-        pipeline = (root / "azure-pipelines.yml").read_text()
+        pipeline = (root / "azure-pipelines.example.yml").read_text()
         self.assertEqual(pipeline.count("az webapp deploy"), 1)
         self.assertIn('--src-path "$(Build.ArtifactStagingDirectory)/webapp.zip"', pipeline)
         self.assertIn("--type zip", pipeline)

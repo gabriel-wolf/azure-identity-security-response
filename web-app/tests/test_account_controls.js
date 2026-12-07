@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const template = fs.readFileSync(path.join(__dirname, '../templates/index.html'), 'utf8');
+const template = fs.readFileSync(path.join(__dirname, '../app/templates/index.html'), 'utf8');
 const script = template.match(/<script>([\s\S]*?)<\/script>/)[1];
 const storage = new Map();
 function page(vip = false) {

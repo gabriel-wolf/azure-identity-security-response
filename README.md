@@ -151,18 +151,29 @@ The workflow reports distributed outcomes explicitly because an identity change 
 
 ## CI/CD and testing
 
-The web application and Function App are maintained in separate repositories and deployed through **Azure DevOps using Azure Pipelines**. Modular Python separates request orchestration, enterprise service clients, identity validation, and telemetry. Shared business logic keeps interactive and automated account operations aligned.
+The web application and Function App are maintained in separate repositories and deployed through **Azure DevOps using Azure Pipelines**. Modular Python separates request orchestration, enterprise service clients, identity validation, and telemetry. Shared business logic keeps interactive and automated account operations aligned. The web app groups its routes and build metadata in an `app/` package, with dedicated service adapters, templates, and static assets. A small root entry point preserves the existing ASGI startup command.
 
 | Pipeline | Validation and delivery |
 | --- | --- |
-| Web application | Runs Python unit tests and JavaScript interface-control checks, packages committed source with build metadata, and deploys a ZIP to App Service. |
+| Web application | Runs a reusable security-scanning template, Python unit tests, and JavaScript interface-control checks; packages committed source with build metadata and deploys a ZIP to App Service. |
 | Function App | Runs mocked unit tests with network sockets disabled, publishes test results and coverage, packages committed source, and performs a remote-build deployment. |
-| Deployment gates | Requires successful preceding checks and the configured release branch before deployment. |
+| Deployment gates | Requires successful unit tests and packaging on the configured release branch; security scans currently run in advisory mode. |
 | Version tracking | Associates the web build with its commit and build record; exposes process startup information and function endpoint source fingerprints for operational correlation. |
+
+The web pipeline adds four security checks before application testing:
+
+| Check | Coverage |
+| --- | --- |
+| Gitleaks | Secret detection across Git history, with findings redacted |
+| Semgrep | Static analysis using its default ruleset |
+| Checkov | Infrastructure and configuration scanning |
+| pip-audit | Known vulnerabilities in declared Python dependencies |
+
+The shared scan template supports enforcement, but its current invocation uses the advisory default: scan failures are reported without blocking deployment. This adds security visibility alongside the existing functional test gates.
 
 Tests cover identity handling, account actions, protected-account controls, response decisions, failure paths, interface behavior, and build metadata. External integrations are mocked so automated checks do not modify real accounts or create production tickets.
 
-Validation of the public reference snapshot recorded **27 passing Python tests**, plus passing JavaScript interface checks. Detailed test scope and reproduction instructions are in the technical reference.
+The refreshed public web-app snapshot passes **16 Python tests** and the JavaScript interface checks. The Function App snapshot previously passed **13 Python tests**. Detailed validation scope and reproduction instructions are in the technical reference.
 
 ## Technology stack
 
@@ -172,7 +183,7 @@ Validation of the public reference snapshot recorded **27 passing Python tests**
 | Hosting and execution | Azure App Service, Azure Functions |
 | Identity and API security | Microsoft Entra ID, App Service Authentication, managed identities, Azure API Management, Azure Key Vault |
 | Enterprise integrations | Microsoft Graph, enterprise identity API, ServiceNow |
-| Engineering and delivery | Azure DevOps, Azure Pipelines, unittest, pytest, JavaScript tests, coverage reporting |
+| Engineering and delivery | Azure DevOps, Azure Pipelines, unittest, pytest, JavaScript tests, coverage reporting, Gitleaks, Semgrep, Checkov, pip-audit |
 
 ## Repository structure
 
@@ -180,7 +191,18 @@ Validation of the public reference snapshot recorded **27 passing Python tests**
 README.md                  Architecture, workflows, and engineering overview
 docs/technical-reference.md API conventions, configuration, and local checks
 imgs/                      Analyst interface screenshots
-web-app/                   FastAPI application, templates, and tests
+web-app/
+  main.py                  Compatible ASGI entry point
+  app/
+    main.py                FastAPI routes and application setup
+    app_metadata.py        Build and runtime provenance
+    services/              APIM and Microsoft Graph clients
+    templates/             Analyst interface
+    static/                Stylesheets
+  pipelines/               Reusable security-scanning template
+  azure-pipelines.example.yml  Sanitized standalone CI/CD example
+  scripts/                 Build packaging
+  tests/                   Python and JavaScript checks
 function-apps/
   functions/               Account Manager and VIP Logic workflows
   services/                Enterprise integration clients

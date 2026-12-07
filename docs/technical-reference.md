@@ -1,6 +1,6 @@
 # Technical reference
 
-Implementation notes for the sanitized source snapshot reviewed on December 6, 2026. See the [project overview](../README.md) for architecture and engineering rationale. This reference covers integration mechanics; production response criteria and privileged exception procedures are intentionally outside its scope.
+Implementation notes for the sanitized source snapshot, updated December 7, 2026 for the web-app package layout and security-scanning pipeline. See the [project overview](../README.md) for architecture and engineering rationale. This reference covers integration mechanics; production response criteria and privileged exception procedures are intentionally outside its scope.
 
 ## Integration contracts
 
@@ -117,7 +117,7 @@ The web footer reads build metadata containing commit and pipeline provenance. I
 
 ## Local inspection and checks
 
-The production applications are separate Git repositories. This public repository combines their sanitized reference layouts. The web packaging helper assumes a standalone repository root and should not be run against the combined writeup repository.
+The production applications are separate Git repositories. This public repository combines their sanitized reference layouts. The web packaging helper assumes a standalone repository root and should not be run against the combined writeup repository. It verifies that both the root `main.py` and `app/main.py` are packaged. The root module re-exports the FastAPI application; routes, templates, services, static assets, and metadata support live under `app/`. Static files are served at `/static`.
 
 Create a separate virtual environment for each application and install its `requirements.txt`. From the corresponding project directory:
 
@@ -134,16 +134,17 @@ The web application can be started from `web-app/` with `python -m uvicorn main:
 
 The web pipeline selects Python 3.11; the Function App pipeline selects Python 3.14 for CI. These pipeline settings are distinct from the interpreter used for the reference snapshot checks and do not establish a live hosting runtime version.
 
+### Security-scanning pipeline
+
+The [standalone pipeline example](../web-app/azure-pipelines.example.yml) uses placeholder deployment names and includes [pipelines/security-scans.yml](../web-app/pipelines/security-scans.yml) before unit testing. The example must be adapted in a standalone web-app repository; it is not configured to deploy this combined public repository.
+
+The template runs Gitleaks against Git history with redaction, Semgrep with its default ruleset, Checkov against the repository, and pip-audit against requirements.txt. Its boolean enforcement parameter defaults to false, and the parent pipeline does not override it. Each scanner therefore uses continue-on-error in the current configuration. Unit-test, packaging, and branch conditions remain deployment gates. The scanner template does not add a separate results-publication task; scanner output is available in task logs.
+
 ### Recorded snapshot checks
 
-The December 6, 2026 reference validation used Python 3.12 and recorded:
+On December 7, 2026, the restructured public web-app snapshot passed all 16 Python tests and the JavaScript interface-control checks using the existing Python 3.12 validation environment. The updated packaging test builds a temporary standalone Git fixture, so the two previous deployment-layout skips are no longer needed. The pipeline check reads the sanitized pipeline example. The lifespan test retains fixed UTC values to avoid a clock-resolution race.
 
-- 14 passing web Python tests; two standalone deployment-layout checks explicitly skipped.
-- 13 passing Function App tests with network sockets disabled.
-- Passing JavaScript interface-control checks.
-- Successful Python syntax, JSON parsing, local-link, and identifier checks.
-
-The copied lifespan test uses fixed UTC values to avoid a clock-resolution race. Mocked packaging validation remains enabled. These are recorded reference results, not new application test runs for the documentation revision.
+The unchanged Function App snapshot previously passed 13 Python tests with sockets disabled on December 6, 2026. Security scanner definitions were reviewed for this refresh; the four security scanners were not run locally, and no clean scan result is implied.
 
 ## Implementation boundaries
 

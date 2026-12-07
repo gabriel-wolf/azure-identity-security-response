@@ -1,0 +1,44 @@
+parameters:
+  - name: enforce
+    type: boolean
+    default: false
+
+steps:
+  - script: |
+      docker run --rm \
+        -v "$(Build.SourcesDirectory):/repo:ro" \
+        ghcr.io/gitleaks/gitleaks:latest \
+        git --redact /repo
+    displayName: 'Security - Gitleaks'
+    continueOnError: ${{ not(parameters.enforce) }}
+
+  - script: |
+      set -euo pipefail
+      python3 -m venv /tmp/semgrep-env
+      source /tmp/semgrep-env/bin/activate
+      pip install semgrep
+      semgrep scan --config p/default --metrics=off --error
+    displayName: 'Security - Semgrep'
+    continueOnError: ${{ not(parameters.enforce) }}
+
+  - script: |
+      set -euo pipefail
+      python3 -m venv /tmp/checkov-env
+      source /tmp/checkov-env/bin/activate
+      pip install checkov
+      checkov -d . --compact
+    displayName: 'Security - Checkov'
+    continueOnError: ${{ not(parameters.enforce) }}
+
+  - script: |
+      set -euo pipefail
+      if [ -f requirements.txt ]; then
+        python3 -m venv /tmp/audit-env
+        source /tmp/audit-env/bin/activate
+        pip install pip-audit
+        pip-audit -r requirements.txt
+      else
+        echo "No requirements.txt found. Skipping."
+      fi
+    displayName: 'Security - Dependency Audit'
+    continueOnError: ${{ not(parameters.enforce) }}

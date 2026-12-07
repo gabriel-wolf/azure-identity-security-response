@@ -683,12 +683,6 @@ footer {
   border-color: #d92d20;
   color: #b42318;
 }
-/* VIP unknown / unverifiable */
-.alert-unverified {
-  background: #fff8e1;
-  border-color: #f2c94c;
-  color: #8a6700;
-}
 /* account not active */
 .alert-notactive {
   background: #fff4e5;
@@ -720,19 +714,6 @@ footer {
 
 .vip-warning.alert-vip h2 {
     color: #991b1b;
-}
-/* Unverified VIP - YELLOW */
-.vip-warning.alert-unverified {
-    background-color: #fffbeb;
-    border: 1px solid #f59e0b;
-    border-radius: 8px;
-    color: #92400e;
-    padding: 18px 20px;
-    margin: 16px 0 24px;
-}
-
-.vip-warning.alert-unverified h2 {
-    color: #92400e;
 }
 /* ACCOUNT STATUS COLORS */
 /* Active - GREEN */

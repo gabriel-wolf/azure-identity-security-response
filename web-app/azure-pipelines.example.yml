@@ -1,0 +1,49 @@
+# Reference for a standalone web-app repository; replace deployment placeholders before use.
+
+trigger:
+  branches:
+    include:
+      - master
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  serviceConnection: 'EXAMPLE_SERVICE_CONNECTION'
+  webAppName: 'example-account-manager'
+  resourceGroup: 'example-resource-group'
+
+steps:
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: '3.11'
+    displayName: 'Use Web App Python version'
+
+  - template: pipelines/security-scans.yml
+
+  - script: |
+      set -euo pipefail
+      python -m pip install -r requirements.txt
+      python -m unittest discover -s tests -v
+      node tests/test_account_controls.js
+    displayName: 'Test Web App'
+
+  - script: |
+      set -euo pipefail
+      python3 scripts/pipeline_metadata.py package "$(Build.ArtifactStagingDirectory)/webapp.zip"
+    displayName: 'Package Web App'
+
+  - task: AzureCLI@2
+    displayName: 'Deploy Web App'
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/master'))
+    inputs:
+      azureSubscription: '$(serviceConnection)'
+      scriptType: 'bash'
+      scriptLocation: 'inlineScript'
+      inlineScript: |
+        set -euo pipefail
+        az webapp deploy \
+          --resource-group "$(resourceGroup)" \
+          --name "$(webAppName)" \
+          --src-path "$(Build.ArtifactStagingDirectory)/webapp.zip" \
+          --type zip

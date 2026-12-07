@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>IDENTITY User Account Manager</title>
-    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/static/styles.css">
 </head>
 
 <body>
@@ -97,15 +97,6 @@
                 </p>
                 <strong>Matched VIP Title:</strong>
                 {{ user.vip_matches | join(", ") }}
-            </div>
-
-            {% elif user.is_vip is none %}
-            <div class="vip-warning alert-unverified" role="alert">
-                <h2>⚠ VIP STATUS UNVERIFIED</h2>
-                <p>
-                    The user's job title is unavailable.
-                    Verify VIP status before taking action.
-                </p>
             </div>
             {% endif %}
 

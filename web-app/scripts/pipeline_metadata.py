@@ -33,9 +33,9 @@ def package(output):
     }
     subprocess.run(["git", "archive", "--format=zip", f"--output={output}", "HEAD"], check=True)
     with zipfile.ZipFile(output, "a", zipfile.ZIP_DEFLATED) as archive:
-        required = {"main.py", "requirements.txt", ".deployment"}
+        required = {"main.py", "app/main.py", "requirements.txt", ".deployment"}
         if not required.issubset(archive.namelist()):
-            raise ValueError("ZIP must contain main.py, requirements.txt and .deployment at its root")
+            raise ValueError("ZIP must contain main.py, app/main.py, requirements.txt and .deployment at its root")
         requirements = archive.read("requirements.txt").decode("utf-8")
         if not any(line.strip().split("[")[0].split("==")[0] == "uvicorn"
                    for line in requirements.splitlines()):

@@ -1,8 +1,0 @@
-{
-  "keyVaultName": "example-identity-vault",
-  "routes": {
-    "accountManager": "user_account_manager",
-    "vipLogic": "vip_logic"
-  },
-  "defaultServiceNowTarget": "test"
-}

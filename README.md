@@ -389,7 +389,3 @@ function-apps/
 ```
 
 The [technical reference](docs/technical-reference.md) contains implementation details for readers exploring the sanitized source examples.
-
-### Publication notes
-
-Organization-specific names, identities, destinations, and resource identifiers are replaced with generic examples. Credentials, tenant configuration, and sensitive production response criteria are omitted from this documentation. The existing [MIT license and attribution](LICENSE) are preserved.

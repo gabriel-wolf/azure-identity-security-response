@@ -17,32 +17,41 @@ Automated security responses use the same account-management services. The platf
 ## System architecture
 
 ```mermaid
+---
+config:
+  themeVariables:
+    fontSize: "14px"
+  flowchart:
+    padding: 6
+    nodeSpacing: 22
+    rankSpacing: 28
+---
 flowchart TB
-    subgraph Entry["Independent entry points"]
-        Analyst["Security analysts"]
-        Automation["Automated security platforms"]
+    subgraph Entry["Clients"]
+        Analyst["Analysts"]
+        Automation["Automation"]
     end
 
-    subgraph Access["Analyst access"]
-        Entra["Microsoft Entra ID"]
-        Auth["App Service Authentication"]
+    subgraph Access["Sign-in"]
+        Entra["Entra ID"]
+        Auth["App Service Auth"]
     end
 
-    subgraph Platform["Azure response platform"]
-        Web["Azure App Service<br/>FastAPI web application"]
-        APIM["Azure API Management<br/>Centralized API gateway"]
-        subgraph Functions["Azure Function App"]
-            VIP["VIP Logic<br/>Automated response workflow"]
-            Account["Account Manager<br/>Shared account-management logic"]
+    subgraph Platform["Azure"]
+        Web["FastAPI on App Service"]
+        APIM["API Management"]
+        subgraph Functions["Function App"]
+            VIP["VIP Logic"]
+            Account["Account Manager"]
             VIP --> Account
         end
-        Vault["Azure Key Vault"]
+        Vault["Key Vault"]
     end
 
-    subgraph Enterprise["Enterprise integrations"]
-        Graph["Microsoft Graph<br/>Directory context and notifications"]
-        Identity["Enterprise identity service<br/>Account state and remediation"]
-        Tickets["ServiceNow<br/>Recovery and support workflows"]
+    subgraph Enterprise["Integrations"]
+        Graph["Microsoft Graph"]
+        Identity["Identity service"]
+        Tickets["ServiceNow"]
     end
 
     Analyst --> Entra --> Auth --> Web
@@ -73,7 +82,7 @@ This separation keeps interface concerns, response policy, and enterprise integr
 | Account management | Supports enable, disable with reset, and disable without reset, with follow-up state verification in the analyst workflow. |
 | Mass Disable | Merges duplicate accounts, separates failed lookups, and tracks account and ticket outcomes for each row. |
 | Automated identity threat response | Processes security-platform requests through a dedicated response workflow backed by shared account-management services. |
-| VIP-aware safeguards | Uses directory context for protected-account warnings, server-side checks, and workflow-specific response decisions. |
+| VIP-aware safeguards | Identifies protected accounts using directory data and applies server-side checks for each workflow. |
 | Canonical identity validation | Resolves the identity-service account and requires an unambiguous matching Entra identity before mutation. |
 | Enterprise workflow integration | Supports optional ServiceNow orders for disable operations and routes automation notifications to configured support teams. |
 | Simulation and testing | Exercises response decisions without changing account state, with test ticketing and notification integration. |
@@ -87,60 +96,76 @@ The screenshots show the local application with fictional accounts, a sample pro
 
 Search by username or email to see directory details, account status, and the last password change. **Disable** includes a password reset. The additional actions menu offers **Disable (No Reset)** and **Enable**. After a successful request, the app checks the account again to verify the expected status.
 
-![Single Lookup showing an active demo account and a populated ServiceNow description](imgs/account-lookup.png)
+<p align="center">
+  <img src="imgs/account-lookup.png" width="82%" alt="Single Lookup showing an active demo account and a populated ServiceNow description">
+</p>
 
 ### Mass Disable
 
 Paste usernames or email addresses separated by line breaks, commas, or semicolons. The lookup accepts lists larger than 50 entries. It ignores blank entries and case-insensitive duplicates, then combines aliases that resolve to the same account.
 
-![Mass Disable review with three active accounts, one already disabled account, and one failed lookup](imgs/mass-disable.png)
+<p align="center">
+  <img src="imgs/mass-disable.png" width="90%" alt="Mass Disable review with three active accounts, one already disabled account, and one failed lookup">
+</p>
 
 In this example, one of the three active accounts is protected. The analyst must remove that row or confirm an individual override before proceeding. Already disabled and inactive accounts are excluded. Failed lookups appear separately for investigation.
 
-After confirmation, the app processes accounts one at a time, with or without a password reset. **Stop Remaining Operations** lets the current request finish and skips the remaining accounts. Each row reports the account result and ServiceNow outcome separately. If verification is uncertain, the analyst can inspect the row diagnostics and check the account before retrying.
+After confirmation, the app processes accounts one at a time, with or without a password reset. **Stop Remaining Operations** lets the current request finish and skips the remaining accounts. Each row shows the account result, the ServiceNow outcome, and diagnostics for that request.
 
 ### Protected accounts
 
 Single Lookup also flags protected accounts and locks both disable options until the analyst confirms an override. The server rechecks protection before applying a change.
 
-![VIP warning for a fictional protected role with Disable locked and an individual override available](imgs/vip-protection.png)
+<p align="center">
+  <img src="imgs/vip-protection.png" width="82%" alt="Protected account banner showing the matched VIP role, locked Disable button, and individual override">
+</p>
 
 ### ServiceNow ticketing
 
 Both views share the same ticket controls. Analysts can start with a template and edit the ticket text. **Custom Description** remains available even when no templates load. The browser remembers the ticket selection across both views for the session.
 
-| Selection | Effect on a disable request |
+Ticket routing is independent of account changes. Analysts can use the same disable workflow with any of three ticket settings.
+
+| Selection | ServiceNow behavior |
 | --- | --- |
 | Create ServiceNow Ticket | Requests a production ticket. |
 | ServiceNow Test Mode | Routes the ticket to the test environment. |
 | Both switches off | Skips ticket creation. |
 
-> [!WARNING]
-> **All three settings perform live account changes.** ServiceNow Test Mode affects only ticket routing. If a ticket fails, check the account status before repeating the action.
-
 ### API diagnostics
 
 When enabled, expandable diagnostics show the lookup request, response status, elapsed time, and returned account state. The example uses a fictional endpoint and sample data.
 
-![Expanded lookup diagnostics showing a sample HTTP 200 response and account status](imgs/api-debug-details.png)
+<p align="center">
+  <img src="imgs/api-debug-details.png" width="82%" alt="Expanded lookup diagnostics showing a sample HTTP 200 response and account status">
+</p>
 
 ## Automated response workflow
 
 ```mermaid
+---
+config:
+  themeVariables:
+    fontSize: "14px"
+  flowchart:
+    padding: 6
+    nodeSpacing: 22
+    rankSpacing: 28
+---
 flowchart LR
-    Event["Security-platform request"] --> Validate["Resolve and validate identity"]
-    Validate --> Decision{"Evaluate response policy<br/>and protected-account context"}
-    Decision -->|Remediation permitted| Remediate["Shared account remediation"]
-    Remediate --> Ticket["Create recovery ticket<br/>for disable operations"]
-    Ticket --> Notify["Submit response notification"]
-    Decision -->|Protected response deferred| Review["Notify support for review"]
+    Event["Request"] --> Validate["Verify identity"]
+    Validate --> Decision{"Disable<br/>allowed?"}
+    Decision -->|Yes| Remediate["Disable account"]
+    Remediate --> Ticket["Create ticket"]
+    Ticket --> Notify["Notify support"]
+    Decision -->|No| Review["Request review"]
 ```
 
 The diagram summarizes the automated disable workflow. VIP Logic evaluates incoming detection context and protected-account policy before invoking shared remediation. Deferred protected-account responses can notify support without changing the account. Permitted disable operations coordinate the identity change, ServiceNow order, and notification, retaining incident context throughout the workflow.
 
 Notification configuration and message validation occur before account mutation. Subsequent failures retain stage and partial-success information, allowing operators to distinguish an unchanged account from a completed account change with an incomplete support workflow. Graph acceptance of a notification is tracked separately from delivery confirmation.
 
-**Simulation leaves account state unchanged.** An allowed simulation can still create a real order in the ServiceNow test environment and submit an email.
+Simulation lets teams test response decisions, ServiceNow test orders, and email notifications while leaving account state unchanged.
 
 ## Security architecture
 
@@ -177,114 +202,37 @@ The workflow reports distributed outcomes explicitly because an identity change 
 ### How an account request reaches the backend
 
 ```mermaid
-flowchart TB
-    Client["Account application or automation"] --> Check{"Subscription, network and<br/>identity checks passed?"}
-    Check -->|No| Deny["Reject at gateway"]
-    Check -->|Yes| API{"Product approved for this API?"}
+---
+config:
+  themeVariables:
+    fontSize: "14px"
+  flowchart:
+    padding: 6
+    nodeSpacing: 22
+    rankSpacing: 28
+---
+flowchart LR
+    Client["App or automation"] --> Check{"Caller<br/>verified?"}
+    Check -->|No| Deny["Reject"]
+    Check -->|Yes| API{"Product<br/>allowed?"}
     API -->|No| Deny
-    API -->|Yes| Auth["Remove subscription header and<br/>obtain backend identity token"]
-    Auth --> Route["Set Function key, remove credential<br/>query parameters and rewrite path"]
-    Route --> Handler["Invoke the selected Function handler"]
+    API -->|Yes| Auth["Get backend<br/>token"]
+    Auth --> Route["Set key and<br/>rewrite path"]
+    Route --> Handler["Run function"]
 ```
 
-For an account lookup, Azure API Management (APIM) checks the application's subscription, source network, and identity. The account API accepts the analyst application's product. APIM then maps the public route to the account handler and supplies its own backend credentials.
+For an account lookup, Azure API Management (APIM) checks the application's subscription, source network, and identity. Once the account API approves the product, APIM strips the subscription header and credential query parameters, supplies its own backend token and Function key, and maps the public route to the account handler.
 
 The automated response API excludes the analyst application's product. A request using that same subscription stops at the gateway before the response handler runs.
 
 ## Security & Design FAQ
 
-The examples use fictional product names and placeholder values. Each excerpt illustrates one part of the design.
-
 <table>
   <tr>
     <td width="60" align="center"><h2>01</h2></td>
     <td>
-      <strong>How is access to individual APIs controlled?</strong>
-      <p>Each client group uses a subscription tied to an APIM product. The product defines which APIs the subscription covers. Each API also checks the product against its own approved list.</p>
-<details>
-<summary>View implementation</summary>
-
-```xml
-<!-- Account API inbound policy -->
-<set-variable name="allowedProductIds" value="|account-app|engineering|" />
-<include-fragment fragment-id="require-approved-product" />
-
-<!-- Automated response API inbound policy -->
-<set-variable name="allowedProductIds" value="|automation|engineering|integration|" />
-<include-fragment fragment-id="require-approved-product" />
-```
-
-</details>
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><h2>02</h2></td>
-    <td>
-      <strong>What prevents unauthorized use of a valid subscription key?</strong>
-      <p>The gateway also checks the source network and caller identity where required. For an account lookup, the application presents a Microsoft Entra token. APIM checks that the token targets the gateway and identifies an approved caller.</p>
-<details>
-<summary>View implementation</summary>
-
-```xml
-<include-fragment fragment-id="approved-source-network" />
-<validate-azure-ad-token tenant-id="{{example-tenant-id}}"
-                         header-name="Authorization"
-                         failed-validation-httpcode="401">
-  <audiences>
-    <audience>api://example-gateway</audience>
-  </audiences>
-  <required-claims>
-    <claim name="oid" match="any">
-      <value>{{example-caller-object-id}}</value>
-    </claim>
-  </required-claims>
-</validate-azure-ad-token>
-```
-
-See the [Microsoft Entra token validation policy](https://learn.microsoft.com/en-us/azure/api-management/validate-azure-ad-token-policy).
-
-</details>
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><h2>03</h2></td>
-    <td>
-      <strong>Why does the gateway require product-scoped subscriptions?</strong>
-      <p>APIM skips product policies for subscriptions scoped to a single API or all APIs, including the built-in all-access subscription. The API therefore checks for an approved product itself. A missing or unapproved product stops the request.</p>
-<details>
-<summary>View implementation</summary>
-
-The shared fragment checks for a complete product ID. The surrounding delimiters prevent a short name from matching part of a longer name.
-
-```xml
-<fragment>
-  <choose>
-    <when condition='@{
-        if (context.Subscription == null || context.Product == null ||
-            String.IsNullOrEmpty(context.Product.Id)) {
-            return true;
-        }
-        var allowed = context.Variables.GetValueOrDefault&lt;string&gt;("allowedProductIds", "");
-        return !allowed.Contains("|" + context.Product.Id + "|");
-    }'>
-      <return-response>
-        <set-status code="403" reason="Forbidden" />
-      </return-response>
-    </when>
-  </choose>
-</fragment>
-```
-
-See [APIM subscription scopes](https://learn.microsoft.com/en-us/azure/api-management/api-management-subscriptions#scope-of-subscriptions) and [policy expressions](https://learn.microsoft.com/en-us/azure/api-management/api-management-policy-expressions).
-
-</details>
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><h2>04</h2></td>
-    <td>
-      <strong>How does Mass Disable avoid processing the same account twice?</strong>
-      <p>The app removes repeated inputs before lookup. It then groups results by the username returned by the identity service. A username and an email alias can appear in the same submission and still produce one action row.</p>
+      <strong>What happens if an analyst enters both a username and its email alias?</strong>
+      <p>Mass Disable groups lookup results by the username returned by the identity service. If both entries resolve to the same account, the analyst sees one row and the app keeps both inputs for reference.</p>
 <details>
 <summary>View implementation</summary>
 
@@ -295,7 +243,86 @@ if canonical_key in resolved_by_key:
     continue
 
 account["matched_inputs"] = [entry]
-resolved_by_key[canonical_key] = account
+```
+
+</details>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><h2>02</h2></td>
+    <td>
+      <strong>Why can one protected account pause an entire batch?</strong>
+      <p>Both disable options stay locked until the analyst removes each protected account or confirms its individual override. An override applies to one username. The server checks the account’s current directory role again before disabling it.</p>
+<details>
+<summary>View implementation</summary>
+
+```javascript
+function getUnoverriddenVipRows() {
+    return getEligibleUnprocessedRows().filter(function (row) {
+        return row.dataset.isVip === "true" && !vipOverrideTokens.has(row.dataset.username);
+    });
+}
+```
+
+</details>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><h2>03</h2></td>
+    <td>
+      <strong>What if another analyst disables an account after the lookup?</strong>
+      <p>Before acting on each row, the server refreshes the account status. It skips accounts that are already disabled or inactive and rejects repeat requests for accounts already processed in the same batch.</p>
+<details>
+<summary>View implementation</summary>
+
+```python
+if live_status in ("DISABLED", "NOTACTIVE"):
+    return (
+        False,
+        409,
+        "Account is already disabled and excluded from mass execution.",
+    )
+selection["executed"].add(canonical_key)
+return True, 200, None
+```
+
+</details>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><h2>04</h2></td>
+    <td>
+      <strong>How does the app verify that a change took effect?</strong>
+      <p>After a successful action request, the app looks up the account again. It compares the result with <code>ACTIVE</code> for an enable or <code>DISABLED</code> for either disable option. If that lookup fails or the status differs, the result remains unverified.</p>
+<details>
+<summary>View implementation</summary>
+
+```python
+observed_status = str(
+    latest.get("status") or "UNKNOWN"
+).upper()
+
+expected = action_config["expected_status"]
+verified = observed_status == expected
+```
+
+</details>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><h2>05</h2></td>
+    <td>
+      <strong>Can an account change succeed if the ServiceNow ticket fails?</strong>
+      <p>Yes. A disable can take effect before ServiceNow processes the order. When the backend reports partial success, Mass Disable shows the ticket failure separately and counts the account result as uncertain. Analysts can follow up on the missing ticket without automatically repeating the disable.</p>
+<details>
+<summary>View implementation</summary>
+
+```javascript
+if (data.partial_success === true) {
+    countUncertain += 1;
+    setRowBadge(row, "[data-account-outcome]", "Disabled (Ticket Failed)", "outcome-uncertain");
+    setRowBadge(row, "[data-sn-outcome]", snDisplay.text, snDisplay.css);
+}
 ```
 
 </details>

@@ -346,5 +346,3 @@ function-apps/
   shared/                  Identity validation and telemetry
   tests/                   Mocked workflow tests
 ```
-
-The [technical reference](docs/technical-reference.md) contains implementation details for readers exploring the sanitized source examples.

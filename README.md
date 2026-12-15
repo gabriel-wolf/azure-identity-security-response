@@ -20,52 +20,23 @@ Automated security responses use the same account-management services. The platf
 ---
 config:
   themeVariables:
-    fontSize: "14px"
+    fontSize: "13px"
   flowchart:
-    padding: 6
-    nodeSpacing: 22
-    rankSpacing: 28
+    padding: 4
+    nodeSpacing: 14
+    rankSpacing: 18
 ---
-flowchart TB
-    subgraph Entry["Clients"]
-        Analyst["Analysts"]
-        Automation["Automation"]
-    end
-
-    subgraph Access["Sign-in"]
-        Entra["Entra ID"]
-        Auth["App Service Auth"]
-    end
-
-    subgraph Platform["Azure"]
-        Web["FastAPI on App Service"]
-        APIM["API Management"]
-        subgraph Functions["Function App"]
-            VIP["VIP Logic"]
-            Account["Account Manager"]
-            VIP --> Account
-        end
-        Vault["Key Vault"]
-    end
-
-    subgraph Enterprise["Integrations"]
-        Graph["Microsoft Graph"]
-        Identity["Identity service"]
-        Tickets["ServiceNow"]
-    end
-
-    Analyst --> Entra --> Auth --> Web
-    Web --> APIM
-    Automation --> APIM
-    APIM --> Account
-    APIM --> VIP
-    Web --> Graph
-    Account --> Graph
+flowchart LR
+    Analyst["Analysts"] --> Web["Entra ID<br/>FastAPI app"]
+    Web --> APIM["API Management"]
+    Automation["Automation"] --> APIM
+    APIM --> VIP["VIP Logic"]
+    APIM --> Account["Account Manager"]
+    VIP --> Account
+    Web --> Graph["Microsoft Graph"]
     VIP --> Graph
-    Account --> Vault
-    Account --> Identity
-    Account --> Tickets
-    VIP --> Tickets
+    Account --> Graph
+    Account --> Services["Identity service<br/>ServiceNow<br/>Key Vault"]
 ```
 
 The web application owns the analyst interface and handles investigation, action confirmation, request validation, and follow-up verification. It queries Microsoft Graph directly for directory enrichment and sends account requests through APIM.
@@ -143,21 +114,9 @@ When enabled, expandable diagnostics show the lookup request, response status, e
 ## Automated response workflow
 
 ```mermaid
----
-config:
-  themeVariables:
-    fontSize: "14px"
-  flowchart:
-    padding: 6
-    nodeSpacing: 22
-    rankSpacing: 28
----
 flowchart LR
-    Event["Request"] --> Validate["Verify identity"]
-    Validate --> Decision{"Disable<br/>allowed?"}
-    Decision -->|Yes| Remediate["Disable account"]
-    Remediate --> Ticket["Create ticket"]
-    Ticket --> Notify["Notify support"]
+    Event["Request"] --> Validate["Verify identity"] --> Decision{"Disable<br/>allowed?"}
+    Decision -->|Yes| Remediate["Disable account"] --> Ticket["Create ticket"] --> Notify["Notify support"]
     Decision -->|No| Review["Request review"]
 ```
 

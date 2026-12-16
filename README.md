@@ -4,7 +4,6 @@
 ![Scope](https://img.shields.io/badge/Protected_Identities-140k%2B_Users-informational)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white)
-![Microsoft Azure](https://img.shields.io/badge/Microsoft_Azure-0078D4?style=flat&logo=microsoftazure&logoColor=white)
 ![Azure Functions](https://img.shields.io/badge/Azure_Functions-0062AD)
 ![Microsoft Entra ID](https://img.shields.io/badge/Microsoft_Entra_ID-5E5E5E)
 ![Azure DevOps](https://img.shields.io/badge/Azure_DevOps-0078D7)

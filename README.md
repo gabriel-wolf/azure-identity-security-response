@@ -1,6 +1,7 @@
 # Azure Identity Security Response Platform
 
 ![Status](https://img.shields.io/badge/Status-In_Production-success)
+![Scope](https://img.shields.io/badge/Protected_Identities-140k%2B_Users-informational)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white)
 ![Microsoft Azure](https://img.shields.io/badge/Microsoft_Azure-0078D4?style=flat&logo=microsoftazure&logoColor=white)

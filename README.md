@@ -9,6 +9,8 @@
 ![Microsoft Entra ID](https://img.shields.io/badge/Microsoft_Entra_ID-5E5E5E)
 ![Azure DevOps](https://img.shields.io/badge/Azure_DevOps-0078D7)
 
+> **Author:** Gabriel Wolf
+
 ## Project overview
 
 Security analysts can investigate a single account or review a list of accounts for **Mass Disable**. The FastAPI application combines directory details with current account status, flags protected accounts, and verifies changes after submission.
